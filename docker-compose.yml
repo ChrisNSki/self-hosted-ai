@@ -1,0 +1,81 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    gpus: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      OLLAMA_KEEP_ALIVE: 12h
+    volumes:
+      - /srv/ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    volumes:
+      - /srv/qdrant:/qdrant/storage
+    environment:
+      QDRANT__SERVICE__GRPC_PORT: "6334"
+    ports:
+      - "127.0.0.1:6333:6333"   # HTTP
+      - "127.0.0.1:6334:6334"   # gRPC (optional)
+
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: openwebui
+    restart: unless-stopped
+    environment:
+      AUTH: "true"                         # forces login; first user = admin
+      OLLAMA_BASE_URL: http://ollama:11434 # talks to your Ollama service
+      WEBUI_NAME: "Self-Hosted AI"
+      VECTOR_DB: qdrant
+      QDRANT_URI: http://qdrant:6333
+      QDRANT_COLLECTION_PREFIX: open-webui
+      # Embedding config
+      EMBEDDING_MODEL_ENGINE: ollama
+      EMBEDDING_MODEL: embeddinggemma
+      # Use Ollama + embeddinggemma
+      RAG_EMBEDDING_ENGINE: ollama
+      RAG_EMBEDDING_MODEL: embeddinggemma
+      RAG_OLLAMA_BASE_URL: http://ollama:11434
+      # Optional: match your UI settings
+      CHUNK_SIZE: "1000"
+      CHUNK_OVERLAP: "100"
+      CONTENT_EXTRACTION_ENGINE: default
+    depends_on:
+      - ollama
+      - qdrant
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - /srv/openwebui:/app/backend/data   # persist datasets/users
+ 
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    environment:
+      TZ: America/Denver
+      N8N_HOST: fqdn-host-url
+      N8N_PORT: 5678
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://yourhostedurl.com/
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: admin
+      N8N_BASIC_AUTH_PASSWORD: replace-with-your-password
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - /srv/n8n:/home/node/.n8n
